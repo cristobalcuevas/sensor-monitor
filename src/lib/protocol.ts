@@ -87,6 +87,42 @@ export function buildRequest(address: number, terminator: FrameTerminator = "non
   return `@${addressText}${COMMAND_BY_ADDRESS[address]}*${terminatorBytes}`;
 }
 
+export function buildReadingsCsv(readings: SensorReading[]): string {
+  const rows: (string | number)[][] = [
+    [
+      "timestamp",
+      "address",
+      "voltage_hex",
+      "voltage_value",
+      "temperature_hex",
+      "temperature_c",
+      "level_hex",
+      "level_value",
+    ],
+    ...readings.map((reading) => [
+      new Date(reading.timestamp).toISOString(),
+      reading.addressText,
+      reading.voltage.raw,
+      reading.voltage.value,
+      reading.temperature.raw,
+      reading.temperature.value,
+      reading.level.raw,
+      reading.level.value,
+    ]),
+  ];
+
+  return rows
+    .map((row) =>
+      row
+        .map((value) => {
+          const text = String(value);
+          return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+        })
+        .join(","),
+    )
+    .join("\r\n");
+}
+
 export function decodeResponse(rawInput: string, expectedAddress?: number): SensorReading {
   const raw = rawInput.trim();
   if (!raw.startsWith("@") || !raw.endsWith("*")) {
@@ -120,11 +156,16 @@ export function decodeResponse(rawInput: string, expectedAddress?: number): Sens
     throw new Error(`La respuesta es de la dirección ${addressText}, no de ${String(expectedAddress).padStart(2, "0")}.`);
   }
 
-  const field = (name: MeasurementField["name"], label: string, value: string): MeasurementField => ({
+  const field = (
+    name: MeasurementField["name"],
+    label: string,
+    value: string,
+    divisor = 1,
+  ): MeasurementField => ({
     name,
     label,
     raw: value,
-    value: Number.parseInt(value, 16),
+    value: Number.parseInt(value, 16) / divisor,
   });
 
   return {
@@ -133,7 +174,7 @@ export function decodeResponse(rawInput: string, expectedAddress?: number): Sens
     raw,
     timestamp: Date.now(),
     voltage: field("voltage", "Voltaje", voltageRaw),
-    temperature: field("temperature", "Temperatura", temperatureRaw),
+    temperature: field("temperature", "Temperatura", temperatureRaw, 10),
     level: field("level", "Nivel", levelRaw),
   };
 }

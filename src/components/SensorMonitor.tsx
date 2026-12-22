@@ -9,6 +9,7 @@ import {
   YAxis,
 } from "recharts";
 import {
+  buildReadingsCsv,
   buildRequest,
   decodeResponse,
   parseUartFormat,
@@ -72,6 +73,29 @@ function timeLabel(timestamp: number): string {
   }).format(timestamp);
 }
 
+function dateTimeLabel(timestamp: number): string {
+  return new Intl.DateTimeFormat("es-CL", {
+    dateStyle: "short",
+    timeStyle: "medium",
+  }).format(timestamp);
+}
+
+function durationLabel(milliseconds: number): string {
+  const totalSeconds = Math.floor(milliseconds / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return [hours, minutes, seconds].map((value) => String(value).padStart(2, "0")).join(":");
+}
+
+function measurementLabel(value: number, field: "voltage" | "temperature" | "level"): string {
+  const formatted =
+    field === "temperature"
+      ? value.toLocaleString("es-CL", { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+      : value.toLocaleString("es-CL");
+  return field === "temperature" ? `${formatted} °C` : formatted;
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -102,7 +126,11 @@ function MetricChart({
       <div className="mb-3 flex items-start justify-between gap-3">
         <div>
           <h3 className="font-bold text-slate-950">{title}</h3>
-          <p className="mt-1 text-xs text-slate-600">Valor bruto convertido desde HEX</p>
+          <p className="mt-1 text-xs text-slate-600">
+            {field === "temperature"
+              ? "Valor convertido desde HEX"
+              : "Valor bruto convertido desde HEX"}
+          </p>
         </div>
         <span className="mt-1 size-3 shrink-0 rounded-full" style={{ backgroundColor: color }} />
       </div>
@@ -128,7 +156,7 @@ function MetricChart({
               <Tooltip
                 labelFormatter={(label) => timeLabel(Number(label))}
                 formatter={(value, _name, item) => [
-                  `${Number(value).toLocaleString("es-CL")} · HEX ${String(item.payload.raw)}`,
+                  `${measurementLabel(Number(value), field)} · HEX ${String(item.payload.raw)}`,
                   title,
                 ]}
                 contentStyle={{
@@ -168,6 +196,8 @@ export default function SensorMonitor() {
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [polling, setPolling] = useState(false);
+  const [connectionStartedAt, setConnectionStartedAt] = useState<number | null>(null);
+  const [connectionDurationMs, setConnectionDurationMs] = useState(0);
   const [baudRate, setBaudRate] = useState(9600);
   const [uartFormat, setUartFormat] = useState<UartFormat>("8N1");
   const [frameTerminator, setFrameTerminator] = useState<FrameTerminator>("none");
@@ -175,6 +205,7 @@ export default function SensorMonitor() {
   const [intervalMs, setIntervalMs] = useState(1000);
   const [readings, setReadings] = useState<SensorReading[]>([]);
   const [sampleCount, setSampleCount] = useState(0);
+  const [sessionStartedAt, setSessionStartedAt] = useState<number | null>(null);
   const [latest, setLatest] = useState<SensorReading | null>(null);
   const [lastRaw, setLastRaw] = useState("");
   const [message, setMessage] = useState("Selecciona el puerto serie para comenzar.");
@@ -203,6 +234,18 @@ export default function SensorMonitor() {
   useEffect(() => {
     intervalRef.current = intervalMs;
   }, [intervalMs]);
+
+  useEffect(() => {
+    if (connectionStartedAt === null) {
+      setConnectionDurationMs(0);
+      return;
+    }
+
+    const updateDuration = () => setConnectionDurationMs(Date.now() - connectionStartedAt);
+    updateDuration();
+    const timer = setInterval(updateDuration, 1000);
+    return () => clearInterval(timer);
+  }, [connectionStartedAt]);
 
   function processFrame(raw: string, startedAt: number) {
     setLastRaw(raw);
@@ -279,6 +322,7 @@ export default function SensorMonitor() {
         pollingRef.current = false;
         setPolling(false);
         setConnected(false);
+        setConnectionStartedAt(null);
         portRef.current = null;
         rejectPending("Se perdió la conexión con el puerto serie.");
         setMessage("El puerto serie se desconectó.");
@@ -302,6 +346,7 @@ export default function SensorMonitor() {
       });
       portRef.current = port;
       setConnected(true);
+      setConnectionStartedAt(Date.now());
       const info = port.getInfo?.();
       const usbLabel =
         info?.usbVendorId !== undefined
@@ -349,6 +394,7 @@ export default function SensorMonitor() {
       readerTaskRef.current = null;
       closingRef.current = false;
       setConnected(false);
+      setConnectionStartedAt(null);
       setMessage("Puerto serie desconectado.");
     }
   }
@@ -398,6 +444,7 @@ export default function SensorMonitor() {
     const run = ++pollRunRef.current;
     pollingRef.current = true;
     setPolling(true);
+    setSessionStartedAt((startedAt) => startedAt ?? Date.now());
     setMessage(`Lectura continua del sensor ${String(address).padStart(2, "0")} iniciada.`);
 
     while (pollRunRef.current === run && portRef.current) {
@@ -432,6 +479,33 @@ export default function SensorMonitor() {
     setMessage("Lectura detenida.");
   }
 
+  function clearHistory() {
+    setReadings([]);
+    setLatest(null);
+    setLastRaw("");
+    setSampleCount(0);
+    setSessionStartedAt(pollingRef.current ? Date.now() : null);
+    setMessage("Historial de mediciones limpiado.");
+  }
+
+  function exportReadings() {
+    if (!readings.length) return;
+
+    const blob = new Blob([`\uFEFF${buildReadingsCsv(readings)}`], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `mediciones-sensor-${String(address).padStart(2, "0")}-${new Date()
+      .toISOString()
+      .replace(/[:.]/g, "-")}.csv`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
   useEffect(
     () => () => {
       pollRunRef.current += 1;
@@ -447,9 +521,9 @@ export default function SensorMonitor() {
   const request = buildRequest(address, frameTerminator);
   const currentStats = latest
     ? [
-        { label: "Voltaje", value: latest.voltage },
-        { label: "Temperatura", value: latest.temperature },
-        { label: "Nivel", value: latest.level },
+        { label: "Voltaje", value: latest.voltage, field: "voltage" as const },
+        { label: "Temperatura", value: latest.temperature, field: "temperature" as const },
+        { label: "Nivel", value: latest.level, field: "level" as const },
       ]
     : [];
 
@@ -472,6 +546,9 @@ export default function SensorMonitor() {
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">Estado</div>
           <div className={`mt-1 font-bold ${connected ? "text-emerald-800" : "text-slate-800"}`}>
             {connected ? (polling ? "Leyendo sensor" : "Conectado") : "Desconectado"}
+          </div>
+          <div className="mt-1 text-xs text-slate-600">
+            Tiempo conectado: {connected ? durationLabel(connectionDurationMs) : "00:00:00"}
           </div>
         </div>
       </header>
@@ -521,6 +598,8 @@ export default function SensorMonitor() {
                 onChange={(event) => {
                   setAddress(Number(event.target.value));
                   setReadings([]);
+                  setSampleCount(0);
+                  setSessionStartedAt(null);
                   setLatest(null);
                   setLastRaw("");
                 }}
@@ -560,9 +639,6 @@ export default function SensorMonitor() {
           <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
             <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">Consulta automática</div>
             <code className="mt-1 block break-all font-mono text-lg font-bold tracking-wider text-slate-950">{framePreview(request)}</code>
-            <p className="mt-1 text-xs leading-5 text-slate-600">
-              Los escapes muestran los bytes enviados después de *. La pausa se aplica después de cada respuesta o timeout.
-            </p>
           </div>
 
           <div className="mt-5 flex flex-wrap gap-3">
@@ -622,16 +698,17 @@ export default function SensorMonitor() {
           </div>
           {latest && (
             <div className="mt-4 grid gap-2">
-              {currentStats.map(({ label, value }) => (
+              {currentStats.map(({ label, value, field }) => (
                 <div key={label} className="flex items-center justify-between gap-3 border-b border-slate-700 py-2 last:border-0">
                   <span className="text-sm text-slate-200">{label}</span>
                   <span className="font-mono text-sm font-bold text-white">
-                    {value.value.toLocaleString("es-CL")} <span className="text-slate-300">· HEX {value.raw}</span>
+                    {measurementLabel(value.value, field)}{" "}
+                    <span className="text-slate-300">· HEX {value.raw}</span>
                   </span>
                 </div>
               ))}
               <p className="mt-1 text-xs leading-5 text-slate-300">
-                Valores sin escala física: se muestran como enteros obtenidos desde HEX.
+                La temperatura se convierte desde HEX y se divide entre 10; voltaje y nivel se muestran como enteros.
               </p>
             </div>
           )}
@@ -639,18 +716,41 @@ export default function SensorMonitor() {
       </section>
 
       <section>
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-xl font-bold text-slate-950">Historial de mediciones</h2>
             <p className="mt-1 text-sm text-slate-600">
-              Evolución del sensor {String(address).padStart(2, "0")}. Cada gráfico muestra valores brutos convertidos desde HEX.
+              Evolución del sensor {String(address).padStart(2, "0")}.
+            </p>
+            <p className="mt-1 text-xs text-slate-600">
+              {sessionStartedAt
+                ? `Sesión iniciada: ${dateTimeLabel(sessionStartedAt)}`
+                : "La sesión comenzará al iniciar la lectura."}
             </p>
           </div>
-          <span className="text-xs font-medium text-slate-600">Se conservan las últimas {MAX_SAMPLES} muestras</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-xs font-medium text-slate-600">
+              {readings.length.toLocaleString("es-CL")} muestras · máximo {MAX_SAMPLES}
+            </span>
+            <button
+              className={secondaryButtonClass}
+              onClick={exportReadings}
+              disabled={!readings.length}
+            >
+              Exportar CSV
+            </button>
+            <button
+              className={secondaryButtonClass}
+              onClick={clearHistory}
+              disabled={!readings.length && !latest && sampleCount === 0}
+            >
+              Limpiar historial
+            </button>
+          </div>
         </div>
         <div className="grid gap-4 xl:grid-cols-3">
           <MetricChart title="Voltaje" color="#0284c7" readings={readings} field="voltage" />
-          <MetricChart title="Temperatura" color="#e11d48" readings={readings} field="temperature" />
+          <MetricChart title="Temperatura (°C)" color="#e11d48" readings={readings} field="temperature" />
           <MetricChart title="Nivel" color="#059669" readings={readings} field="level" />
         </div>
       </section>
