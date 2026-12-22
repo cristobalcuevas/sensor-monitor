@@ -12,6 +12,7 @@ import {
   buildRequest,
   decodeResponse,
   parseUartFormat,
+  type FrameTerminator,
   type SensorReading,
   type UartFormat,
 } from "../lib/protocol";
@@ -39,6 +40,12 @@ type PendingReply = {
 
 const BAUD_RATES = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400];
 const UART_FORMATS: UartFormat[] = ["8N1", "8E1", "8O1", "8N2", "7E1", "7O1", "7N2"];
+const FRAME_TERMINATORS: { value: FrameTerminator; label: string }[] = [
+  { value: "none", label: "Ninguno (sin terminador)" },
+  { value: "lf", label: "LF · salto de línea (\\n)" },
+  { value: "cr", label: "CR · retorno de carro (\\r)" },
+  { value: "crlf", label: "CRLF · retorno + salto (\\r\\n)" },
+];
 const INTERVALS = [
   { value: 250, label: "250 ms" },
   { value: 500, label: "500 ms" },
@@ -67,6 +74,10 @@ function timeLabel(timestamp: number): string {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function framePreview(frame: string): string {
+  return frame.replace(/\r/g, "\\r").replace(/\n/g, "\\n");
 }
 
 function MetricChart({
@@ -159,6 +170,7 @@ export default function SensorMonitor() {
   const [polling, setPolling] = useState(false);
   const [baudRate, setBaudRate] = useState(9600);
   const [uartFormat, setUartFormat] = useState<UartFormat>("8N1");
+  const [frameTerminator, setFrameTerminator] = useState<FrameTerminator>("none");
   const [address, setAddress] = useState(1);
   const [intervalMs, setIntervalMs] = useState(1000);
   const [readings, setReadings] = useState<SensorReading[]>([]);
@@ -345,6 +357,7 @@ export default function SensorMonitor() {
     const port = portRef.current;
     if (!port?.writable) return Promise.reject(new Error("Conecta el puerto serie antes de consultar."));
     if (pendingReplyRef.current) return Promise.reject(new Error("Ya hay una consulta pendiente."));
+    const request = buildRequest(targetAddress, frameTerminator);
 
     return new Promise<SensorReading>((resolve, reject) => {
       const pending: PendingReply = {
@@ -365,8 +378,8 @@ export default function SensorMonitor() {
         const writer = port.writable!.getWriter();
         try {
           pending.sentAt = performance.now();
-          await writer.write(new TextEncoder().encode(buildRequest(targetAddress)));
-          setMessage(`Consulta enviada: ${buildRequest(targetAddress)} · esperando respuesta…`);
+          await writer.write(new TextEncoder().encode(request));
+          setMessage(`Consulta enviada: ${framePreview(request)} · esperando respuesta…`);
         } catch (error) {
           if (pendingReplyRef.current === pending) {
             clearTimeout(pending.timeout);
@@ -431,7 +444,7 @@ export default function SensorMonitor() {
     [],
   );
 
-  const request = buildRequest(address);
+  const request = buildRequest(address, frameTerminator);
   const currentStats = latest
     ? [
         { label: "Voltaje", value: latest.voltage },
@@ -529,13 +542,26 @@ export default function SensorMonitor() {
                 {INTERVALS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
             </label>
+            <label className="block text-sm font-semibold text-slate-800">
+              Terminador después de *
+              <select
+                className={`${selectClass} mt-1.5`}
+                value={frameTerminator}
+                onChange={(event) => setFrameTerminator(event.target.value as FrameTerminator)}
+                disabled={polling}
+              >
+                {FRAME_TERMINATORS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </label>
           </div>
 
           <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
             <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">Consulta automática</div>
-            <code className="mt-1 block font-mono text-lg font-bold tracking-wider text-slate-950">{request}</code>
+            <code className="mt-1 block break-all font-mono text-lg font-bold tracking-wider text-slate-950">{framePreview(request)}</code>
             <p className="mt-1 text-xs leading-5 text-slate-600">
-              Se usa la trama definida para la dirección seleccionada. La pausa se aplica después de cada respuesta o timeout.
+              Los escapes muestran los bytes enviados después de *. La pausa se aplica después de cada respuesta o timeout.
             </p>
           </div>
 

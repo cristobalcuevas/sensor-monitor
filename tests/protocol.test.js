@@ -15,6 +15,13 @@ test("usa las consultas exactas de la tabla para direcciones normales y especial
   assert.throws(() => buildRequest(30), /01 y 29/);
 });
 
+test("agrega el terminador seleccionado después del asterisco", () => {
+  assert.equal(buildRequest(1, "none"), "@01LE32*");
+  assert.equal(buildRequest(1, "lf"), "@01LE32*\n");
+  assert.equal(buildRequest(1, "cr"), "@01LE32*\r");
+  assert.equal(buildRequest(1, "crlf"), "@01LE32*\r\n");
+});
+
 test("incluye los 29 comandos transcritos de la tabla", () => {
   const commands = [
     "LE32", "LE33", "LE34", "LE35", "LE36", "LE37", "LE38", "LE39", "LE3A",

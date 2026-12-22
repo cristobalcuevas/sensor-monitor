@@ -29,7 +29,7 @@ pnpm preview
 
 1. Configura velocidad y formato UART.
 2. Pulsa **Conectar puerto serie** y selecciona el adaptador.
-3. Selecciona una dirección `01`–`29` y el intervalo entre consultas.
+3. Selecciona una dirección `01`–`29`, el intervalo entre consultas y el terminador que se enviará después de `*`.
 4. Revisa la trama que se enviará e inicia la lectura.
 5. Detén la lectura antes de desconectar o cambiar de dispositivo.
 
@@ -43,6 +43,8 @@ La aplicación utiliza explícitamente la tabla proporcionada. Ejemplos:
 - `08` → `@08LE39*`
 - `19` → `@19LEA017*`
 - `29` → `@29LE3C*`
+
+El terminador posterior a `*` se puede configurar como ninguno (opción predeterminada), LF (`\n`), CR (`\r`) o CRLF (`\r\n`). La vista previa muestra estos caracteres de control con sus escapes.
 
 ## Respuesta esperada
 

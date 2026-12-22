@@ -1,4 +1,5 @@
 export type UartFormat = "8N1" | "8E1" | "8O1" | "8N2" | "7E1" | "7O1" | "7N2";
+export type FrameTerminator = "none" | "lf" | "cr" | "crlf";
 export type UartConfig = {
   baudRate: number;
   dataBits: 7 | 8;
@@ -56,6 +57,13 @@ const COMMAND_BY_ADDRESS: Record<number, string> = {
   29: "LE3C",
 };
 
+const FRAME_TERMINATOR_BYTES: Record<FrameTerminator, string> = {
+  none: "",
+  lf: "\n",
+  cr: "\r",
+  crlf: "\r\n",
+};
+
 export function parseUartFormat(format: UartFormat, baudRate: number): UartConfig {
   const match = /^(7|8)(N|E|O)(1|2)$/.exec(format);
   if (!match) throw new Error(`Formato UART no válido: ${format}`);
@@ -67,12 +75,16 @@ export function parseUartFormat(format: UartFormat, baudRate: number): UartConfi
   };
 }
 
-export function buildRequest(address: number): string {
+export function buildRequest(address: number, terminator: FrameTerminator = "none"): string {
   if (!Number.isInteger(address) || address < 1 || address > 29) {
     throw new Error("Selecciona una dirección entre 01 y 29.");
   }
+  const terminatorBytes = FRAME_TERMINATOR_BYTES[terminator];
+  if (terminatorBytes === undefined) {
+    throw new Error(`Terminador de trama no válido: ${terminator}`);
+  }
   const addressText = String(address).padStart(2, "0");
-  return `@${addressText}${COMMAND_BY_ADDRESS[address]}*`;
+  return `@${addressText}${COMMAND_BY_ADDRESS[address]}*${terminatorBytes}`;
 }
 
 export function decodeResponse(rawInput: string, expectedAddress?: number): SensorReading {
