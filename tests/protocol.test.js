@@ -38,10 +38,16 @@ test("decodifica los campos HEX y conserva los datos raw", () => {
   const reading = decodeResponse("@08ABC123FFF*", 8);
   assert.equal(reading.addressText, "08");
   assert.equal(reading.voltage.raw, "ABC");
-  assert.equal(reading.voltage.value, 2748);
+  assert.equal(reading.voltage.value, 2.748);
   assert.equal(reading.temperature.value, 29.1);
   assert.equal(reading.level.value, 4095);
   assert.equal(reading.raw, "@08ABC123FFF*");
+});
+
+test("convierte voltaje HEX desde milivoltios a voltios", () => {
+  const reading = decodeResponse("@0844D123FFF*", 8);
+  assert.equal(reading.voltage.raw, "44D");
+  assert.equal(reading.voltage.value, 1.101);
 });
 
 test("convierte temperatura HEX a grados Celsius dividiendo el entero entre 10", () => {

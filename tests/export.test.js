@@ -9,8 +9,8 @@ test("exporta las mediciones como CSV con hora ISO y temperatura escalada", () =
   assert.equal(
     buildReadingsCsv([reading]),
     [
-      "timestamp,address,voltage_hex,voltage_value,temperature_hex,temperature_c,level_hex,level_value",
-      "2026-01-02T03:04:05.000Z,08,ABC,2748,101,25.7,FFF,4095",
+      "timestamp,address,voltage_hex,voltage_v,temperature_hex,temperature_c,level_hex,level_value",
+      "2026-01-02T03:04:05.000Z,08,ABC,2.748,101,25.7,FFF,4095",
     ].join("\r\n"),
   );
 });

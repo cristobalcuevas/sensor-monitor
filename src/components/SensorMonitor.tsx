@@ -89,11 +89,13 @@ function durationLabel(milliseconds: number): string {
 }
 
 function measurementLabel(value: number, field: "voltage" | "temperature" | "level"): string {
-  const formatted =
-    field === "temperature"
-      ? value.toLocaleString("es-CL", { minimumFractionDigits: 1, maximumFractionDigits: 1 })
-      : value.toLocaleString("es-CL");
-  return field === "temperature" ? `${formatted} °C` : formatted;
+  const decimalPlaces = field === "voltage" ? 3 : field === "temperature" ? 1 : 0;
+  const formatted = value.toLocaleString("es-CL", {
+    minimumFractionDigits: decimalPlaces,
+    maximumFractionDigits: decimalPlaces,
+  });
+  const unit = field === "voltage" ? " V" : field === "temperature" ? " °C" : "";
+  return `${formatted}${unit}`;
 }
 
 function errorMessage(error: unknown): string {
@@ -127,9 +129,11 @@ function MetricChart({
         <div>
           <h3 className="font-bold text-slate-950">{title}</h3>
           <p className="mt-1 text-xs text-slate-600">
-            {field === "temperature"
-              ? "Valor convertido desde HEX"
-              : "Valor bruto convertido desde HEX"}
+            {field === "voltage"
+              ? "HEX interpretado como mV y convertido a V"
+              : field === "temperature"
+                ? "Valor convertido desde HEX y dividido entre 10"
+                : "Valor bruto convertido desde HEX"}
           </p>
         </div>
         <span className="mt-1 size-3 shrink-0 rounded-full" style={{ backgroundColor: color }} />
@@ -149,6 +153,7 @@ function MetricChart({
               />
               <YAxis
                 domain={["auto", "auto"]}
+                tickFormatter={field === "voltage" ? (value) => Number(value).toFixed(3) : undefined}
                 tick={{ fill: "#475569", fontSize: 11 }}
                 axisLine={{ stroke: "#94a3b8" }}
                 tickLine={{ stroke: "#94a3b8" }}
@@ -708,7 +713,7 @@ export default function SensorMonitor() {
                 </div>
               ))}
               <p className="mt-1 text-xs leading-5 text-slate-300">
-                La temperatura se convierte desde HEX y se divide entre 10; voltaje y nivel se muestran como enteros.
+                Voltaje: HEX convertido desde mV y mostrado en V; temperatura: HEX dividido entre 10.
               </p>
             </div>
           )}
@@ -720,7 +725,7 @@ export default function SensorMonitor() {
           <div>
             <h2 className="text-xl font-bold text-slate-950">Historial de mediciones</h2>
             <p className="mt-1 text-sm text-slate-600">
-              Evolución del sensor {String(address).padStart(2, "0")}.
+              Evolución del sensor {String(address).padStart(2, "0")}. Voltaje en V con tres decimales.
             </p>
             <p className="mt-1 text-xs text-slate-600">
               {sessionStartedAt
@@ -749,7 +754,7 @@ export default function SensorMonitor() {
           </div>
         </div>
         <div className="grid gap-4 xl:grid-cols-3">
-          <MetricChart title="Voltaje" color="#0284c7" readings={readings} field="voltage" />
+          <MetricChart title="Voltaje (V)" color="#0284c7" readings={readings} field="voltage" />
           <MetricChart title="Temperatura (°C)" color="#e11d48" readings={readings} field="temperature" />
           <MetricChart title="Nivel" color="#059669" readings={readings} field="level" />
         </div>
